@@ -1,16 +1,20 @@
-## Hi there 👋
+Hi, I'm Ananya 👋
 
-<!--
-**Ananya26203/Ananya26203** is a ✨ _special_ ✨ repository because its `README.md` (this file) appears on your GitHub profile.
+I'm a first-year B.Tech student interested in technology, programming, and AI/ML.
 
-Here are some ideas to get you started:
+What I'm Learning
 
-- 🔭 I’m currently working on ...
-- 🌱 I’m currently learning ...
-- 👯 I’m looking to collaborate on ...
-- 🤔 I’m looking for help with ...
-- 💬 Ask me about ...
-- 📫 How to reach me: ...
-- 😄 Pronouns: ...
-- ⚡ Fun fact: ...
--->
+- C Programming
+- Python
+- Git & GitHub
+- Artificial Intelligence & Machine Learning
+
+What I Build
+
+I'm learning by working on projects, participating in hackathons, and exploring new technologies.
+
+Currently
+
+- 🎓 First-year B.Tech student
+- 💻 Exploring programming and AI/ML
+- 🚀 Building and learning one project at a time
