@@ -72,8 +72,14 @@ describe("careerRouter", () => {
     expect(await caller.load()).toEqual(testState);
     expect(db.getCareerStateJson).toHaveBeenCalledWith(41);
 
-    expect(await caller.save({ state: testState })).toEqual({ success: true });
-    expect(db.saveCareerStateJson).toHaveBeenCalledWith(41, JSON.stringify(testState));
+    const stateWithAI = {
+      ...testState,
+      simulationResults: [{ ...testState.simulationResults[0], impacts: { Analytical: 4, Technical: 2, 'Problem Solving': 4, Communication: 0, 'Career Knowledge': 3 }, analysis: { verdict: 'strong' as const, explanation: 'Grounded explanation.', better_approach: 'Concrete next step.', skill_impacts: { Analytical: 4, Technical: 2, 'Problem Solving': 4, Communication: 0, 'Career Knowledge': 3 } }, analysisSource: 'ai' as const }],
+      missionFeedback: [{ id: 'mission-2026-12-04', answer: 'Specific submitted analysis notes for a small dataset.', good: 'You described a concrete approach.', improvement: 'Add how you would validate the result.', source: 'ai' as const }],
+    };
+    expect(await caller.save({ state: stateWithAI })).toEqual({ success: true });
+    expect(db.saveCareerStateJson).toHaveBeenCalledWith(41, expect.any(String));
+    expect(JSON.parse(vi.mocked(db.saveCareerStateJson).mock.calls[0][1])).toEqual(stateWithAI);
   });
 
   it('rejects a private load query for a different viewer', async () => {
@@ -127,6 +133,21 @@ describe("careerRouter", () => {
     expect(await caller.analyzeProject({ description: "Built a small Python data report.", technologies: ["Python"] })).toMatchObject({ skills: ["Python"], source: "fallback" });
     await expect(caller.mentor({ state: testState, question: "Another question" })).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
     expect(invokeLLM).toHaveBeenCalledTimes(8);
+  });
+
+  it('offers bounded, retryable AI feedback for a specific decision and mission answer', async () => {
+    const caller = careerRouter.createCaller(context(0, 'hackathon-feedback-test'));
+    const decision = await caller.simulationAnalysis({ stage: 0, choice: 0 });
+    expect(decision).toMatchObject({ source: 'fallback', retryable: true, analysis: { verdict: 'mixed' } });
+    expect(decision.analysis.explanation).toContain('baseline');
+    const missionAnswer = 'I would inspect missing values, define the label window, and compare recall before picking a threshold.';
+    const feedback = await caller.missionFeedback({ answer: missionAnswer });
+    expect(feedback).toMatchObject({ source: 'fallback', retryable: true });
+    expect(feedback.good).toContain('I would inspect missing values');
+    expect(invokeLLM).toHaveBeenCalledTimes(2);
+    await expect(caller.simulationAnalysis({ stage: 3, choice: 1 })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(caller.missionFeedback({ answer: 'short' })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    expect(invokeLLM).toHaveBeenCalledTimes(2);
   });
 
   it("rejects non-GitHub URLs before making any outbound request", async () => {

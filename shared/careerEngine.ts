@@ -10,10 +10,12 @@ import type {
   Opportunity,
   Profile,
   Project,
+  ReadinessBreakdown,
   RoadmapLevel,
   ScoreEvent,
   SimulationResult,
   Skill,
+  SkillImpacts,
 } from './careerTypes';
 
 const clamp = (value: number, min = 0, max = 100) => Math.min(max, Math.max(min, value));
@@ -132,7 +134,18 @@ export const simulationStages = [
     title: 'Stage 1 · Frame the problem',
     scenario: 'A company has data from 10,000 customers and wants to predict which customers may leave.',
     question: 'What should you do first?',
-    options: ['Start training a machine-learning model.', 'Understand and clean the available data.', 'Build a dashboard.', 'Search for an existing AI model.'],
+    options: [
+      'Train a quick baseline to test whether the available fields contain a churn signal.',
+      'Profile the labels, missingness, timing, and data quality before deciding what to model.',
+      'Build a dashboard to show the team how churn patterns vary across customer groups.',
+      'Compare an existing churn model so the team can move faster than building from scratch.',
+    ],
+    rationales: [
+      'A baseline can quickly test feasibility and reveal whether a signal is present, but it should not be trusted until labels, prediction timing, and leakage have been checked.',
+      'This first pass can uncover missingness, label ambiguity, and features that would not be available at prediction time before they bias a result.',
+      'A dashboard can align the team around scale and patterns, although it will not answer the predictive question or validate the labels by itself.',
+      'Reusing prior work may save time, but a churn model can encode a different target, population, and measurement window than this customer dataset.',
+    ],
     best: 1,
     strength: 'You recognized the importance of understanding the data before modeling.',
     improvement: 'Define the prediction objective and data quality requirements before proceeding.',
@@ -141,7 +154,18 @@ export const simulationStages = [
     title: 'Stage 2 · Diagnose model performance',
     scenario: 'A first churn model looks accurate overall, but it misses many customers who actually leave. The dataset is imbalanced.',
     question: 'What is the most useful next step?',
-    options: ['Deploy it because overall accuracy is high.', 'Add more features until accuracy rises.', 'Inspect class-level metrics, the decision threshold, and error costs with the business team.', 'Remove the customers the model misclassified.'],
+    options: [
+      'Use overall accuracy to meet the launch date, then watch the results before changing the model.',
+      'Add promising product-usage features; richer signals could help the model catch more churners.',
+      'Inspect class-level metrics, test thresholds against intervention capacity, and review error costs with the business team.',
+      'Remove the unusual customers the model misclassified so their behavior does not skew the next training run.',
+    ],
+    rationales: [
+      'A fast launch can generate feedback, but accuracy may conceal missed churners and monitoring later does not remove the cost of avoidable early mistakes.',
+      'New usage signals can help, but adding them without examining false negatives may increase complexity or leakage without solving the actual error pattern.',
+      'Class-level metrics and error costs reveal whether the model can support the intervention the team is planning, and thresholds must fit real capacity.',
+      'Removing difficult examples makes validation look easier while discarding the customers whose errors need to be understood.',
+    ],
     best: 2,
     strength: 'You focused on how errors affect the actual decision, not only a headline metric.',
     improvement: 'Compare precision and recall, then choose a threshold with stakeholders before changing the model.',
@@ -150,12 +174,23 @@ export const simulationStages = [
     title: 'Stage 3 · Plan a responsible launch',
     scenario: 'The team is considering a pilot. Churn interventions may be costly, and prediction quality varies across customer groups.',
     question: 'What should you recommend before a broad rollout?',
-    options: ['Automate interventions for every prediction above 50%.', 'Run a monitored, limited pilot with a baseline, group-level checks, and a rollback plan.', 'Hide the model score from the support team.', 'Wait until the model can predict every customer perfectly.'],
+    options: [
+      'Automate follow-ups above a 50% score; a clear threshold makes it easy to act at scale.',
+      'Run a limited, human-reviewed pilot with a baseline, group-level checks, stop conditions, and a rollback owner.',
+      'Hide prediction scores from support so staff rely on their own judgment instead of model bias.',
+      'Delay any pilot until the model predicts nearly every customer correctly to avoid intervention mistakes.',
+    ],
+    rationales: [
+      'A clear threshold looks operationally simple, but intervention cost, capacity, group performance, and monitoring must be checked before automation.',
+      'A reversible pilot with a comparison baseline and group-level safeguards offers a measured way to learn before expanding use.',
+      'Independent staff judgment limits some automation bias, but hiding all model context prevents useful review and makes improvement harder.',
+      'Caution is appropriate, but perfect prediction is not a practical release bar; a small, safe pilot can test value and harm with explicit limits.',
+    ],
     best: 1,
     strength: 'You balanced learning from a real pilot with monitoring, fairness checks, and a safe fallback.',
     improvement: 'State success and harm thresholds in advance, and make ownership for monitoring explicit.',
   },
-] satisfies Array<{ title: string; scenario: string; question: string; options: string[]; best: number; strength: string; improvement: string }>;
+] satisfies Array<{ title: string; scenario: string; question: string; options: string[]; rationales: string[]; best: number; strength: string; improvement: string }>;
 
 export const roadmap: RoadmapLevel[] = [
   {
@@ -318,9 +353,32 @@ export function createNew(profile: Profile, skills: Skill[]): CareerState {
   };
 }
 
-export function calculateReadiness(state: CareerState): number {
+const impactKeys: (keyof SkillImpacts)[] = ['Analytical', 'Technical', 'Problem Solving', 'Communication', 'Career Knowledge'];
+
+function simulationImpactTotals(state: CareerState): SkillImpacts {
+  const totals: SkillImpacts = { Analytical: 0, Technical: 0, 'Problem Solving': 0, Communication: 0, 'Career Knowledge': 0 };
+  for (const result of state.simulationResults) {
+    for (const key of impactKeys) totals[key] += result.impacts?.[key] ?? 0;
+  }
+  return totals;
+}
+
+export function getReadinessBreakdown(state: CareerState): ReadinessBreakdown {
   const { skills, projects, problemSolving, simulation, consistency, communication } = state.factors;
-  return round(skills * 0.30 + projects * 0.20 + problemSolving * 0.20 + simulation * 0.15 + consistency * 0.10 + communication * 0.05);
+  const impacts = simulationImpactTotals(state);
+  const evidence = (problemSolving * 20 + consistency * 10 + communication * 5) / 35;
+  const groups = [
+    { label: 'Skills' as const, weight: 30, value: clamp(skills + impacts.Technical), details: '30% · overall technical skills factor; includes the net Technical impact from your current simulation decisions.' },
+    { label: 'Projects' as const, weight: 20, value: clamp(projects), details: '20% · documented project work (no new projects were inferred from simulation choices).' },
+    { label: 'Evidence' as const, weight: 35, value: clamp(evidence + impacts.Analytical + impacts['Problem Solving'] + impacts.Communication), details: `35% aggregate · Problem Solving ${Math.round(problemSolving)}% (20 points), Consistency ${Math.round(consistency)}% (10 points), Communication ${Math.round(communication)}% (5 points), plus net decision impacts.` },
+    { label: 'Simulations' as const, weight: 15, value: clamp(simulation + impacts['Career Knowledge']), details: '15% · simulation factor plus the net Career Knowledge impact from your current simulation decisions.' },
+  ].map(group => ({ ...group, contribution: group.value * group.weight / 100 }));
+  const total = groups.reduce((sum, group) => sum + group.contribution, 0);
+  return { score: round(total), total, groups };
+}
+
+export function calculateReadiness(state: CareerState): number {
+  return getReadinessBreakdown(state).score;
 }
 
 function evidenceFor(state: CareerState, names: string[]): Evidence[] {
@@ -333,24 +391,29 @@ function evidenceFor(state: CareerState, names: string[]): Evidence[] {
 
 export function getDNA(state: CareerState): DNAIndicator[] {
   const techSkills = state.skills.filter((skill) => !['communication', 'leadership'].includes(normalized(skill.name)));
-  const technical = round(mean(techSkills.map((skill) => skill.score), 20));
+  const impacts = simulationImpactTotals(state);
+  const technical = round(clamp(state.factors.skills + impacts.Technical));
   const math = findSkill(state.skills, 'Mathematics')?.score ?? 25;
   const ml = findSkill(state.skills, 'Machine Learning')?.score ?? 20;
   const python = findSkill(state.skills, 'Python')?.score ?? 20;
   const projectNames = state.projects.map((project) => project.name);
   const simCount = state.simulationResults.length;
   const allEvidenceKinds = new Set(state.evidence.map((entry) => entry.status)).size;
-  const analytical = round((math * 0.25) + (ml * 0.25) + (state.factors.problemSolving * 0.5));
+  const analytical = round(clamp((math * 0.25) + (ml * 0.25) + (state.factors.problemSolving * 0.5) + impacts.Analytical));
+  const problemSolving = round(clamp(state.factors.problemSolving + impacts['Problem Solving']));
+  const communication = round(clamp(state.factors.communication + impacts.Communication));
   const creativity = round(clamp(35 + Math.min(25, projectNames.length * 8) + Math.min(20, allEvidenceKinds * 5) + (state.factors.projects - 50) * 0.2));
-  const careerKnowledge = round(clamp(35 + simCount * 12 + state.completed.filter((id) => id.includes('career') || id.includes('simulation')).length * 3));
+  const aiStageIds = new Set(state.simulationResults.filter(result => result.analysis).map(result => `simulation-stage-${result.stage}`));
+  const legacySimCount = state.simulationResults.filter(result => !result.analysis).length;
+  const careerKnowledge = round(clamp(35 + legacySimCount * 12 + state.completed.filter((id) => (id.includes('career') || id.includes('simulation')) && !aiStageIds.has(id)).length * 3 + impacts['Career Knowledge']));
   const leadership = round(clamp(35 + (evidenceFor(state, ['Leadership', 'Collaboration', 'Communication']).length * 8) + Math.max(0, state.factors.communication - 50) * 0.3));
   const adaptability = round(clamp(30 + Math.min(20, state.skills.length * 2) + Math.min(20, allEvidenceKinds * 5) + Math.min(20, state.completed.length * 1.5)));
   const explanations: Record<string, string> = {
     'Technical Skills': `${techSkills.length} technical skills are on your profile; Python is ${python}% and your current skill evidence includes ${state.evidence.length} records.`,
-    'Problem Solving': `Estimated from a ${state.factors.problemSolving}% problem-solving factor and ${evidenceFor(state, ['Problem Solving', 'Algorithms']).length} related evidence record(s).`,
+    'Problem Solving': `Estimated from a ${problemSolving}% problem-solving factor and ${evidenceFor(state, ['Problem Solving', 'Algorithms']).length} related evidence record(s).`,
     'Analytical Thinking': `Estimated from Mathematics (${math}%), Machine Learning (${ml}%), and problem-solving activity; these are indicators, not validated measures.`,
     Creativity: projectNames.length ? `Based on ${projectNames.length} recorded project(s) and the range of evidence types; no personality inference is used.` : 'No project evidence is logged yet; this estimate will change as you build and document work.',
-    Communication: `Current communication factor is ${state.factors.communication}%; ${evidenceFor(state, ['Communication', 'Writing', 'Presentation']).length} related evidence record(s) are logged.`,
+    Communication: `Current communication factor is ${communication}%; ${evidenceFor(state, ['Communication', 'Writing', 'Presentation']).length} related evidence record(s) are logged.`,
     Projects: `${state.projects.length} project(s) are recorded, with a current project factor of ${state.factors.projects}%.`,
     Consistency: `Current consistency factor is ${state.factors.consistency}% with a ${state.streak}-day activity streak.`,
     'Career Knowledge': simCount ? `${simCount} career simulation decision(s) are recorded; review quality matters more than completion alone.` : 'No completed career simulation is recorded yet; try a scenario to add decision evidence.',
@@ -359,10 +422,10 @@ export function getDNA(state: CareerState): DNAIndicator[] {
   };
   const indicators: DNAIndicator[] = [
     { name: 'Technical Skills', score: technical, explanation: explanations['Technical Skills'] },
-    { name: 'Problem Solving', score: state.factors.problemSolving, explanation: explanations['Problem Solving'] },
+    { name: 'Problem Solving', score: problemSolving, explanation: explanations['Problem Solving'] },
     { name: 'Analytical Thinking', score: analytical, explanation: explanations['Analytical Thinking'] },
     { name: 'Creativity', score: creativity, explanation: explanations.Creativity },
-    { name: 'Communication', score: state.factors.communication, explanation: explanations.Communication },
+    { name: 'Communication', score: communication, explanation: explanations.Communication },
     { name: 'Projects', score: state.factors.projects, explanation: explanations.Projects },
     { name: 'Consistency', score: state.factors.consistency, explanation: explanations.Consistency },
     { name: 'Career Knowledge', score: careerKnowledge, explanation: explanations['Career Knowledge'] },
@@ -550,7 +613,13 @@ export function applyActivity(state: CareerState, activity: Activity): CareerSta
   const isSimulation = activity.kind === 'simulation';
   const currentResult = isSimulation ? state.simulationResults.find((result) => result.stage === activity.stage) : undefined;
   if (isSimulation && (!Number.isInteger(activity.stage) || activity.stage < 0 || activity.stage >= simulationStages.length || !Number.isInteger(activity.choice) || activity.choice < 0 || activity.choice >= simulationStages[activity.stage].options.length)) return state;
-  if (isSimulation && currentResult?.choice === activity.choice) return state;
+  if (isSimulation && activity.quality !== undefined && (!Number.isFinite(activity.quality) || activity.quality < 0 || activity.quality > 100)) return state;
+  if (isSimulation && currentResult?.choice === activity.choice) {
+    const newQuality = activity.quality ?? simulationQuality(activity.stage, activity.choice);
+    const sameImpacts = JSON.stringify(currentResult.impacts ?? null) === JSON.stringify(activity.impacts ?? null);
+    const sameAnalysis = JSON.stringify(currentResult.analysis ?? null) === JSON.stringify(activity.analysis ?? null);
+    if (currentResult.quality === newQuality && sameImpacts && sameAnalysis && currentResult.analysisSource === activity.analysisSource) return state;
+  }
   if (!isSimulation && state.completed.includes(activity.id)) return state;
 
   const beforeReadiness = calculateReadiness(state);
@@ -565,24 +634,30 @@ export function applyActivity(state: CareerState, activity: Activity): CareerSta
   };
   let reason = '';
   if (isSimulation) {
-    const quality = simulationQuality(activity.stage, activity.choice);
+    const quality = activity.quality ?? simulationQuality(activity.stage, activity.choice);
     const results = state.simulationResults.filter((result) => result.stage !== activity.stage);
-    results.push({ stage: activity.stage, choice: activity.choice, quality, completedAt: new Date().toISOString() });
-    const oldContribution = state.simulationResults.reduce((sum, result) => sum + simulationContribution(result.quality), 0);
-    const newContribution = results.reduce((sum, result) => sum + simulationContribution(result.quality), 0);
+    const proposedImpacts = activity.impacts ?? activity.analysis?.skill_impacts;
+    const impacts = proposedImpacts ? Object.fromEntries(impactKeys.map(key => [key, clamp(proposedImpacts[key] ?? 0, -4, 8)])) as SkillImpacts : undefined;
+    results.push({ stage: activity.stage, choice: activity.choice, quality, completedAt: new Date().toISOString(), ...(impacts ? { impacts } : {}), ...(activity.analysis ? { analysis: activity.analysis } : {}), ...(activity.analysisSource ? { analysisSource: activity.analysisSource } : {}) });
+    const oldContribution = state.simulationResults.reduce((sum, result) => sum + (result.analysis ? 0 : simulationContribution(result.quality)), 0);
+    const newContribution = results.reduce((sum, result) => sum + (result.analysis ? 0 : simulationContribution(result.quality)), 0);
     next.simulationResults = results.sort((a, b) => a.stage - b.stage);
     next.factors.simulation = clamp(state.factors.simulation - oldContribution + newContribution);
     const priorEvidence = state.evidence.find((entry) => entry.sourceId === `simulation-stage-${activity.stage}`);
-    if (currentResult && priorEvidence) next.skills = adjustSkillScores(next.skills, priorEvidence.skills, -(2 + currentResult.quality / 100));
-    const skillUpdate = updateSkillScores(next.skills, activity.skills, 2 + quality / 100);
-    next.skills = skillUpdate.skills;
-    const oldSkillFactor = currentResult ? 0.5 + currentResult.quality * 0.01 : 0;
-    const newSkillFactor = 0.5 + quality * 0.01;
-    const oldProblemBonus = currentResult ? (currentResult.quality >= 80 ? 2.5 : 1) : 0;
-    const newProblemBonus = quality >= 80 ? 2.5 : 1;
-    next.factors.skills = clamp(state.factors.skills - oldSkillFactor + newSkillFactor);
-    next.factors.problemSolving = clamp(state.factors.problemSolving - oldProblemBonus + newProblemBonus);
-    next.factors.consistency = clamp(state.factors.consistency - (currentResult ? 0.5 : 0) + 0.5);
+    if (currentResult && priorEvidence && !currentResult.analysis) next.skills = adjustSkillScores(next.skills, priorEvidence.skills, -(2 + currentResult.quality / 100));
+    const oldSkillFactor = currentResult && !currentResult.analysis ? 0.5 + currentResult.quality * 0.01 : 0;
+    const oldProblemBonus = currentResult && !currentResult.analysis ? (currentResult.quality >= 80 ? 2.5 : 1) : 0;
+    next.factors.skills = clamp(state.factors.skills - oldSkillFactor);
+    next.factors.problemSolving = clamp(state.factors.problemSolving - oldProblemBonus);
+    if (!activity.analysis) {
+      const skillUpdate = updateSkillScores(next.skills, activity.skills, 2 + quality / 100);
+      next.skills = skillUpdate.skills;
+      const newSkillFactor = 0.5 + quality * 0.01;
+      const newProblemBonus = quality >= 80 ? 2.5 : 1;
+      next.factors.skills = clamp(state.factors.skills - oldSkillFactor + newSkillFactor);
+      next.factors.problemSolving = clamp(state.factors.problemSolving - oldProblemBonus + newProblemBonus);
+    }
+    next.factors.consistency = clamp(state.factors.consistency - (currentResult && !currentResult.analysis ? 0.5 : 0) + (activity.analysis ? 0 : 0.5));
     const stableId = `simulation-stage-${activity.stage}`;
     if (!next.completed.includes(stableId)) next.completed.push(stableId);
     const stage = simulationStages[activity.stage];
@@ -595,7 +670,12 @@ export function applyActivity(state: CareerState, activity: Activity): CareerSta
     else next.evidence.push(entry);
     const xpChange = simulationReward(quality) - (currentResult ? simulationReward(currentResult.quality) : 0);
     next.xp = Math.max(0, state.xp + xpChange);
-    reason = `${message} Decision quality ${quality}/100; this choice replaces the prior result for this stage.`;
+    const visibleImpacts = impactKeys.filter(key => impacts?.[key]).slice(0, 3);
+    const impactSummary = visibleImpacts.map(key => `${key} ${impacts![key] > 0 ? '+' : ''}${impacts![key]}`).join(', ');
+    const otherImpactCount = impactKeys.filter(key => impacts?.[key]).length - visibleImpacts.length;
+    reason = activity.analysis
+      ? `${activity.analysis.verdict} AI · ${impactSummary || 'no skill impacts'}${otherImpactCount ? `, +${otherImpactCount} more skill signals` : ''}.`
+      : `${message} Decision quality ${quality}/100; this choice replaces the prior result for this stage.`;
   } else {
     const reward = activityReward(activity);
     const increment = activity.kind === 'assessment' ? 4 : activity.kind === 'project' ? 3.5 : 2.5;
@@ -626,7 +706,7 @@ export function applyActivity(state: CareerState, activity: Activity): CareerSta
   next.streak = previousActivityDate === today() ? Math.max(1, state.streak) : previousActivityDate === yesterday ? state.streak + 1 : 1;
   const afterReadiness = calculateReadiness(next);
   const eventId = isSimulation ? `simulation-stage-${activity.stage}-latest` : `activity-${slug(activity.id)}`;
-  const event: ScoreEvent = { id: eventId, previous: beforeReadiness, current: afterReadiness, reason: eventReason(activity.title, beforeReadiness, afterReadiness, reason), date: new Date().toISOString() };
+  const event: ScoreEvent = { id: eventId, previous: beforeReadiness, current: afterReadiness, reason: eventReason(activity.title, beforeReadiness, afterReadiness, reason).slice(0, 500), date: new Date().toISOString() };
   if (isSimulation) {
     next.history = next.history.filter(item => item.id !== eventId);
     next.history.push(event);

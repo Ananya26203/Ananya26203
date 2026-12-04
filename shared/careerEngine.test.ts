@@ -6,12 +6,14 @@ import {
   createDemo,
   getDNA,
   getGaps,
+  getReadinessBreakdown,
   opportunities,
   projectTrajectory,
   roadmap,
   simulationStages,
 } from './careerEngine';
 import type { Activity } from './careerTypes';
+import { getDecisionFallback } from './simulationLearning';
 
 describe('CareerTwin domain engine', () => {
   it('starts the demo at an explainable 67% with the specified profile, skills, and projects', () => {
@@ -27,6 +29,11 @@ describe('CareerTwin domain engine', () => {
       'Student Management System', 'Basic Python Data Analysis',
     ]);
     expect(calculateReadiness(state)).toBe(67);
+    expect(getReadinessBreakdown(state).score).toBe(calculateReadiness(state));
+    expect(getReadinessBreakdown(state).groups.map(group => [group.label, group.weight])).toEqual([
+      ['Skills', 30], ['Projects', 20], ['Evidence', 35], ['Simulations', 15],
+    ]);
+    expect(getReadinessBreakdown(state).groups.reduce((sum, group) => sum + group.weight, 0)).toBe(100);
     expect(getDNA(state)).toHaveLength(10);
     expect(getDNA(state).every((indicator) => indicator.explanation.length > 20)).toBe(true);
     expect(state.evidence.some((item) => item.status === 'Assessment-based')).toBe(true);
@@ -95,6 +102,31 @@ describe('CareerTwin domain engine', () => {
     expect(calculateReadiness(repeated)).toBe(calculateReadiness(revised));
   });
 
+  it('applies persisted AI skill impacts to readiness and DNA, replacing a same-choice retry', () => {
+    const original = createDemo();
+    const fallback = getDecisionFallback(0, simulationStages[0].best);
+    const activity: Activity = {
+      id: 'simulation-stage-0', kind: 'simulation', stage: 0, choice: simulationStages[0].best,
+      title: simulationStages[0].title, skills: ['Analytical Thinking'], quality: 92,
+      analysis: fallback, impacts: fallback.skill_impacts,
+    };
+    const beforeDNA = getDNA(original).find(item => item.name === 'Analytical Thinking')!.score;
+    const first = applyActivity(original, activity);
+    expect(getDNA(first).find(item => item.name === 'Analytical Thinking')!.score).toBe(beforeDNA + fallback.skill_impacts.Analytical);
+    expect(calculateReadiness(first)).toBeGreaterThan(calculateReadiness(original));
+    expect(first.simulationResults[0].impacts).toEqual(fallback.skill_impacts);
+    expect(first.xp).toBe(original.xp + 20);
+    expect(first.history.at(-1)?.reason).toContain('Analytical +4');
+    expect(first.history.at(-1)?.reason.length).toBeLessThan(180);
+
+    const revisedAnalysis = { ...fallback, explanation: 'A revised analysis of the same selected option.', skill_impacts: { ...fallback.skill_impacts, Analytical: fallback.skill_impacts.Analytical - 1 } };
+    const revised = applyActivity(first, { ...activity, analysis: revisedAnalysis, impacts: revisedAnalysis.skill_impacts });
+    expect(revised.simulationResults).toHaveLength(1);
+    expect(revised.xp).toBe(first.xp);
+    expect(getDNA(revised).find(item => item.name === 'Analytical Thinking')!.score).toBe(beforeDNA + revisedAnalysis.skill_impacts.Analytical);
+    expect(applyActivity(revised, { ...activity, analysis: revisedAnalysis, impacts: revisedAnalysis.skill_impacts })).toBe(revised);
+  });
+
   it('returns no projection growth at zero hours and uses diminishing, bounded gains otherwise', () => {
     const state = createDemo();
     const zero = projectTrajectory(state, 0, 6, 'AI/ML Engineer');
@@ -113,11 +145,16 @@ describe('CareerTwin domain engine', () => {
     expect(careers).toHaveLength(11);
     expect(careers.map((career) => career.name)).toContain('Entrepreneur');
     expect(simulationStages).toHaveLength(3);
-    expect(simulationStages[0]).toEqual({
+    expect(simulationStages[0]).toMatchObject({
       title: 'Stage 1 · Frame the problem',
       scenario: 'A company has data from 10,000 customers and wants to predict which customers may leave.',
       question: 'What should you do first?',
-      options: ['Start training a machine-learning model.', 'Understand and clean the available data.', 'Build a dashboard.', 'Search for an existing AI model.'],
+      options: [
+        'Train a quick baseline to test whether the available fields contain a churn signal.',
+        'Profile the labels, missingness, timing, and data quality before deciding what to model.',
+        'Build a dashboard to show the team how churn patterns vary across customer groups.',
+        'Compare an existing churn model so the team can move faster than building from scratch.',
+      ],
       best: 1,
       strength: 'You recognized the importance of understanding the data before modeling.',
       improvement: 'Define the prediction objective and data quality requirements before proceeding.',

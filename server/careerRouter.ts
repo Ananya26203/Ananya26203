@@ -11,6 +11,7 @@ import {
 } from "./db";
 import { invokeLLM } from "./_core/llm";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
+import { analyzeDecision, reviewMission } from './simulationAI';
 
 const MODEL = "gemini-3.5-flash-lite";
 const MAX_STATE_BYTES = 128_000;
@@ -74,6 +75,21 @@ const factorsSchema = z.object({
   communication: z.number().min(0).max(100),
 }).strict();
 
+const simulationImpactsSchema = z.object({
+  Analytical: z.number().int().min(-4).max(8),
+  Technical: z.number().int().min(-4).max(8),
+  'Problem Solving': z.number().int().min(-4).max(8),
+  Communication: z.number().int().min(-4).max(8),
+  'Career Knowledge': z.number().int().min(-4).max(8),
+}).strict();
+
+const decisionAnalysisSchema = z.object({
+  verdict: z.enum(['strong', 'mixed', 'weak']),
+  explanation: z.string().trim().min(1).max(600),
+  better_approach: z.string().trim().min(1).max(600),
+  skill_impacts: simulationImpactsSchema,
+}).strict();
+
 const careerStateSchema = z.object({
   version: z.literal(1),
   profile: profileSchema,
@@ -89,6 +105,9 @@ const careerStateSchema = z.object({
     choice: z.number().int().min(0).max(1_000),
     quality: z.number().min(0).max(100),
     completedAt: text(40),
+    impacts: simulationImpactsSchema.optional(),
+    analysis: decisionAnalysisSchema.optional(),
+    analysisSource: z.enum(['ai', 'fallback']).optional(),
   }).strict()).max(100),
   history: z.array(z.object({
     id,
@@ -98,6 +117,13 @@ const careerStateSchema = z.object({
     date: text(40),
   }).strict()).max(500),
   savedOpportunities: stringList(500, 200),
+  missionFeedback: z.array(z.object({
+    id,
+    answer: text(1_600),
+    good: text(350),
+    improvement: text(350),
+    source: z.enum(['ai', 'fallback']),
+  }).strict()).max(30).optional(),
   rescue: z.object({
     reason: text(500),
     completed: z.array(z.number().int().min(0).max(100)).max(100),
@@ -420,6 +446,21 @@ export const careerRouter = router({
       // Return a transparent deterministic technology/keyword fallback.
     }
     return { skills: projectFallback(input.description, input.technologies), source: "fallback" as const };
+  }),
+
+  simulationAnalysis: publicProcedure.input(z.object({
+    stage: z.number().int().min(0).max(2),
+    choice: z.number().int().min(0).max(3),
+  }).strict()).mutation(async ({ ctx, input }) => {
+    enforceRateLimit(ctx.req, 'career-ai', 8, 60_000);
+    return analyzeDecision(input.stage, input.choice);
+  }),
+
+  missionFeedback: publicProcedure.input(z.object({
+    answer: z.string().trim().min(20).max(1_600),
+  }).strict()).mutation(async ({ ctx, input }) => {
+    enforceRateLimit(ctx.req, 'career-ai', 8, 60_000);
+    return reviewMission(input.answer);
   }),
 
   repository: publicProcedure.input(z.object({ url: githubUrlSchema }).strict()).mutation(async ({ ctx, input }) => {

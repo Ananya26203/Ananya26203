@@ -1,6 +1,6 @@
 import type { ReactNode, ButtonHTMLAttributes } from 'react';
 import { ArrowUpRight, X, Sparkles, Check, ArrowRight } from 'lucide-react';
-import { RadarChart, PolarGrid, PolarAngleAxis, Radar, ResponsiveContainer, Tooltip } from 'recharts';
+import { RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, ResponsiveContainer, Tooltip } from 'recharts';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { getDNA } from '@shared/careerEngine';
 import type { CareerState } from '@shared/careerTypes';
@@ -11,7 +11,20 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 export function CardHead({ icon, title, action, onAction }: { icon?: ReactNode; title: string; action?: string; onAction?: () => void }) { return <div className="card-head"><h3>{icon}<span>{title}</span></h3>{action && <button className="text-action" onClick={onAction}>{action}<ArrowUpRight size={14}/></button>}</div>; }
 export function Pill({ children, tone = 'purple' }: { children: ReactNode; tone?: 'purple' | 'green' | 'amber' | 'gray' }) { return <span className={`pill pill-${tone}`}>{children}</span>; }
 export function Progress({ value, tone = 'purple' }: { value: number; tone?: string }) { return <div className="progress-track"><span className={`progress-fill ${tone}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }}/></div>; }
-export function DNAChart({ state, full = false }: { state: CareerState; full?: boolean }) { const dna = getDNA(state); const data = full ? dna : [dna[0], dna[1], dna[2], dna[3], dna[4], dna[5]]; return <div className={`dna-chart ${full ? 'full' : ''}`}><ResponsiveContainer width="100%" height="100%"><RadarChart data={data.map(d => ({ name: d.name === 'Technical Skills' ? 'Technical' : d.name === 'Analytical Thinking' ? 'Analytical' : d.name === 'Problem Solving' ? 'Problem solving' : d.name, value: d.score }))} outerRadius="70%"><PolarGrid stroke="#33333f"/><PolarAngleAxis dataKey="name" tick={{ fill: '#93939f', fontSize: 10 }}/><Radar dataKey="value" stroke="#a69aff" fill="#9e8cff" fillOpacity={0.22} strokeWidth={2} dot={{ r: 3, fill: '#bcafff' }}/><Tooltip contentStyle={{ background: '#20202b', border: '1px solid #3a374b', borderRadius: 9, color: '#fff' }}/></RadarChart></ResponsiveContainer></div>; }
+export function DNAChart({ state, full = false, before }: { state: CareerState; full?: boolean; before?: CareerState }) {
+  const dna = getDNA(state);
+  const prior = before ? getDNA(before) : [];
+  const data = (full ? dna : dna.slice(0, 6)).map(indicator => ({
+    name: indicator.name === 'Technical Skills' ? 'Technical' : indicator.name === 'Analytical Thinking' ? 'Analytical' : indicator.name === 'Problem Solving' ? 'Problem solving' : indicator.name,
+    value: indicator.score, previous: prior.find(item => item.name === indicator.name)?.score,
+  }));
+  return <div className={`dna-chart ${full ? 'full' : ''}`}><ResponsiveContainer width="100%" height="100%"><RadarChart data={data} outerRadius={before ? '59%' : '65%'}>
+    <PolarGrid stroke="#33333f"/><PolarAngleAxis dataKey="name" tick={{ fill: '#93939f', fontSize: before ? 8 : 10 }}/><PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false}/>
+    {before && <Radar name="Before" dataKey="previous" stroke="#8c829c" strokeDasharray="4 4" fillOpacity={0} isAnimationActive={false}/>}
+    <Radar name="Current" dataKey="value" stroke="#a69aff" fill="#9e8cff" fillOpacity={0.22} strokeWidth={2} dot={{ r: 3, fill: '#bcafff' }} animationDuration={800}/>
+    <Tooltip contentStyle={{ background: '#20202b', border: '1px solid #3a374b', borderRadius: 9, color: '#fff' }}/>
+  </RadarChart></ResponsiveContainer></div>;
+}
 export function ReadinessRing({ value, size = 155 }: { value: number; size?: number }) { const radius = 62; const circumference = 2 * Math.PI * radius; return <div className="readiness-ring" style={{ width: size, height: size }}><svg viewBox="0 0 150 150"><defs><linearGradient id="score-gradient" x1="0" y1="1" x2="1" y2="0"><stop stopColor="#7762e8"/><stop offset="1" stopColor="#c1b0ff"/></linearGradient></defs><circle cx="75" cy="75" r={radius} fill="none" stroke="#2a2638" strokeWidth="9"/><circle cx="75" cy="75" r={radius} fill="none" stroke="url(#score-gradient)" strokeWidth="9" strokeDasharray={`${value / 100 * circumference} ${circumference}`} strokeLinecap="round" transform="rotate(-90 75 75)"/></svg><div><strong>{value}<small>%</small></strong><span>CAREER READY</span></div></div>; }
 export function PageHeading({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle: string; action?: ReactNode }) { return <div className="page-heading"><div>{eyebrow && <span className="eyebrow">{eyebrow}</span>}<h1>{title}</h1><p>{subtitle}</p></div>{action}</div>; }
 export function Modal({ open, onClose, title, description, children, wide = false }: { open: boolean; onClose: () => void; title: string; description?: string; children: ReactNode; wide?: boolean }) { return <Dialog open={open} onOpenChange={value => !value && onClose()}><DialogContent className={`ct-dialog ${wide ? 'wide' : ''}`}><DialogTitle>{title}</DialogTitle><DialogDescription>{description || 'Build your next piece of career evidence.'}</DialogDescription>{children}</DialogContent></Dialog>; }
