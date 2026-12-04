@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import { InsertUser, users } from "../drizzle/schema";
+import { careerPublicProfiles, careerStates } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 // The managed database closes a connection after about 340 seconds without
@@ -133,4 +134,36 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+export async function getCareerStateJson(userId: number): Promise<string | null> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const rows = await db.select({ stateJson: careerStates.stateJson })
+    .from(careerStates)
+    .where(eq(careerStates.userId, userId))
+    .limit(1);
+  return rows[0]?.stateJson ?? null;
+}
+
+export async function saveCareerStateJson(userId: number, stateJson: string): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(careerStates).values({ userId, stateJson }).onDuplicateKeyUpdate({
+    set: { stateJson, updatedAt: new Date() },
+  });
+}
+
+export async function createCareerShare(userId: number, slug: string, snapshotJson: string): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db.insert(careerPublicProfiles).values({ ownerId: userId, slug, snapshotJson });
+}
+
+export async function getCareerPublicSnapshot(slug: string): Promise<string | null> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const rows = await db.select({ snapshotJson: careerPublicProfiles.snapshotJson })
+    .from(careerPublicProfiles)
+    .where(eq(careerPublicProfiles.slug, slug))
+    .limit(1);
+  return rows[0]?.snapshotJson ?? null;
+}

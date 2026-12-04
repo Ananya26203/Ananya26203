@@ -1,4 +1,4 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar } from "drizzle-orm/mysql-core";
+import { index, int, mediumtext, mysqlEnum, mysqlTable, text, timestamp, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -25,4 +25,17 @@ export const users = mysqlTable("users", {
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
-// TODO: Add your tables here
+export const careerStates = mysqlTable("career_states", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  stateJson: mediumtext("state_json").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+}, table => [uniqueIndex("career_states_user_id_unique").on(table.userId)]);
+
+export const careerPublicProfiles = mysqlTable("career_public_profiles", {
+  id: int("id").autoincrement().primaryKey(),
+  ownerId: int("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  slug: varchar("slug", { length: 48 }).notNull().unique(),
+  snapshotJson: mediumtext("snapshot_json").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, table => [index("career_public_profiles_owner_idx").on(table.ownerId)]);
