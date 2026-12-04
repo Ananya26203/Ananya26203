@@ -37,3 +37,11 @@ MVP architecture notes: real accounts use the initialized managed Manus OAuth/My
 - [x] Exercise the full Overview → all three simulation stages → Roadmap flow end to end, including scroll reachability, loading/failed-call retry and mission feedback. Confirm no page is blank/broken, rerun automated checks and save a checkpoint. Do not publish without the user's confirmation.
 
 The Preview returned AI feedback for a choice at each stage and for a 401-character mission reflection, with mission +10 XP shown once. Mocked failures and retryable choice-specific fallbacks are covered by tests. The score modal showed the same 81% readiness result as the four weighted contributions. The checkpoint is separate from publication; publishing remains off pending the user's confirmation.
+
+## Vercel URL correction (December 4)
+
+- [x] Prepare the repository correction for the deployment that shows compiled server JavaScript at `https://ananya26203.vercel.app/`: publish only frontend assets, add SPA deep-link routing, and execute API endpoints through a Node function rather than exposing server output as static text. Preserve the existing app design, all routes, and Manus development/Docker behavior. Live deployment remains pending approval.
+- [x] Check the new serverless entrypoint, health/config/tRPC routing and frontend build; preserve safe fallbacks when external Vercel AI/database/login configuration is absent. Keep secrets out of commits and public output.
+- [ ] Save the fix as a Manus checkpoint; leave GitHub profile `main` untouched. Do not push the automatically deployed GitHub `careertwin` branch or publish without explicit user confirmation; report live-site status honestly.
+
+Validation: TypeScript passes, all 37 tests pass, VERCEL=1 frontend build succeeds and omits both server output and the static config copy; the API-only bundle excludes Vite and serves health/tRPC without platform credentials. The unchanged Node production build and real HTTP smoke checks pass for HTML + frontend assets at `/`, `/simulations`, `/roadmap`, plus health/tRPC/JSON 404 responses. Vercel account access was not enabled; dashboard settings, runtime credentials and an actual Vercel redeployment have not been validated.

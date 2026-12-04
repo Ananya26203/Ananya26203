@@ -163,6 +163,9 @@ function vitePluginPublicPlatformConfig(): Plugin {
       });
     },
     generateBundle() {
+      // Vercel serves /api/* through the Node function. Do not let a static
+      // build-time copy shadow the runtime public-config endpoint there.
+      if (process.env.VERCEL) return;
       this.emitFile({ type: "asset", fileName: "api/platform/config.js", source: publicPlatformScript() });
     },
   };
